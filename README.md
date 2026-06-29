@@ -1,0 +1,63 @@
+# Counter-Strike: Condition Zero Customizer & CS 1.6 Resource Swapper
+
+A lightweight, all-in-one Python script to customize and optimize *Counter-Strike: Condition Zero* (CS:CZ). It allows you to swap resources from CS 1.6, unlock the entire Career Mode campaign, silence annoying weapon scroll click sounds, and unlock your frame rate limits.
+
+---
+
+## Features
+
+### 1. CS 1.6 Resource Swapper
+Imports classic, clean CS 1.6 models, sounds, sprites, and portraits to Condition Zero.
+*   **Tactical Shield Swap:** Replaces the CZ tactical shield model, animations, and draw sounds with the classic CS 1.6 ones.
+*   **Weapons & Skins:** Import original weapon models and player skins.
+*   **Sprites & Portraits:** Replaces the detailed CZ HUD portraits/sprites with classic CS 1.6 versions.
+
+### 2. 100% Career Mode (Tour of Duty) Unlocker
+*   Instantly unlocks all 18 Tour of Duty maps on all 4 difficulty levels (Easy, Normal, Hard, Expert).
+*   Awards all career mode medals.
+*   Deploys a clean completed profile configuration that **does not** override your custom sensitivity, key binds, volume, or player name.
+
+### 3. Silent Weapon Selection Scroll Click Sounds
+*   Dynamically generates silent `.wav` overrides for the UI menu scrolling sound effects (`wpn_select.wav`, `wpn_moveselect.wav`, etc.).
+*   Keeps the realistic gun cocking and deploy animations but completely silences the annoying menu clicking when scrolling through weapons and grenades.
+
+### 4. GoldSource FPS Cap Bypassing
+*   Unlocks the GoldSrc engine's default 100 FPS cap.
+*   Appends performance configurations directly to `userconfig.cfg` (`fps_override "1"`, `fps_max "999"`, and `gl_vsync "0"`).
+
+---
+
+## Prerequisites
+1.  **Python:** Make sure Python 3.x is installed (available at [python.org](https://www.python.org/)).
+2.  **Game Installed:** Counter-Strike: Condition Zero must be installed on your computer via Steam.
+
+---
+
+## How to Run the Script
+
+Open your terminal or PowerShell in the directory where `swap_models.py` is saved and run one of the following:
+
+### 1. Interactive Menu Mode
+```bash
+python swap_models.py
+```
+This launches a CLI menu prompting you to select options for resource swapping, campaign unlocking, or backing up/restoring default assets.
+
+### 2. Complete Unlock & Customization
+```bash
+python swap_models.py --unlock
+```
+Deploys the 100% completed profile save, unlocks the level limits, silences the weapon scroll clicks, and unlocks the frame rate.
+
+### 3. Swap All Assets (CS 1.6 -> CZ)
+```bash
+python swap_models.py --swap all
+```
+Imports all models, skins, sounds, and UI graphics from CS 1.6.
+
+---
+
+## Safe GitHub Hosting Info
+Making your repository **Public** on GitHub is the standard way to share and backup code. 
+*   **Security:** Anyone can see, download, or copy (fork) your files.
+*   **Read-Only for Others:** Only **you** (the repository owner) have permission to upload changes directly to the repository. No one else can edit or overwrite your files without your explicit review and approval (via Pull Requests).
