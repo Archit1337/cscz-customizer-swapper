@@ -784,16 +784,30 @@ def unlock_campaign_missions(hl_path, dry_run=False):
             target.write_bytes(wav_content)
         print(f"  [+] Deployed silent sound: {s}")
         
-    # 4. Smooth mouse aim, uncapped FPS and controller off, in CS 1.6 and CS:CZ.
+    # 4. Smooth mouse aim, uncapped FPS, controller off, server protection.
+    #    CS:CZ only: --unlock never touches the CS 1.6 (cstrike) folder.
+    apply_game_tweaks(czero_dir, dry_run)
+
+    return True
+
+
+def apply_game_tweaks(game_dir, dry_run=False):
+    """Mouse fixes (config.cfg) plus FPS / controller / server-protection settings
+    (userconfig.cfg) for one game folder."""
     if game_is_running():
         print("  [!] Half-Life (hl.exe) is running. Quit the game and run this again: "
               "the game rewrites config.cfg when it closes and would undo the mouse settings.")
-    for game in ("cstrike", "czero"):
-        game_dir = hl_path / game
-        if game_dir.exists():
-            apply_mouse_fixes(game_dir, dry_run)
-            apply_userconfig_tweaks(game_dir, dry_run)
+    apply_mouse_fixes(game_dir, dry_run)
+    apply_userconfig_tweaks(game_dir, dry_run)
 
+
+def tweak_cs16(hl_path, dry_run=False):
+    """Apply the aim/FPS/controller/server-protection settings to CS 1.6 only.
+
+    Separate from --unlock so that CS:CZ changes never affect CS 1.6.
+    """
+    print("[*] Applying CS 1.6 tweaks (cstrike folder only)...")
+    apply_game_tweaks(hl_path / "cstrike", dry_run)
     return True
 
 
@@ -804,14 +818,27 @@ WINDOWS_POINTER_MULTIPLIERS = [
     1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5,
 ]
 
+# CS 1.6 stays at 100 FPS: online servers process movement once per frame, and
+# at several hundred FPS each step is so short it gets rounded away or rejected
+# as flooding, so players barely move. CS:CZ is played offline against bots,
+# where uncapped FPS is fine.
+# cl_filterstuffcmd 1 stops servers from changing protected client settings
+# (FPS, sensitivity, rates, binds); some public CS 1.6 servers do this.
 USERCONFIG_TWEAKS = {
-    "fps_override": "1",   # allow fps_max above 100
-    "fps_max": "999",
-    "gl_vsync": "0",
-    "joystick": "0",       # controller.cfg turns this on at every start; it can cause aim drift
+    "cstrike": {"fps_override": "0", "fps_max": "100", "gl_vsync": "0", "joystick": "0",
+                "cl_filterstuffcmd": "1"},
+    "czero": {"fps_override": "1", "fps_max": "999", "gl_vsync": "0", "joystick": "0",
+              "cl_filterstuffcmd": "1"},
 }
-USERCONFIG_HEADER = "// cscz-customizer: FPS unlock + controller off (delete the joystick line if you use a gamepad)"
-OLD_USERCONFIG_HEADERS = ("// FPS unlock settings", USERCONFIG_HEADER)
+USERCONFIG_HEADERS = {
+    "cstrike": "// cscz-customizer: FPS 100 (what CS 1.6 servers expect), controller off "
+               "(delete the joystick line if you use a gamepad), servers can't change your settings",
+    "czero": "// cscz-customizer: FPS unlock, controller off (delete the joystick line if you use a gamepad), "
+             "servers can't change your settings",
+}
+# Comment lines written by earlier versions (or by hand) that are replaced on re-run.
+OLD_USERCONFIG_HEADER_PREFIXES = ("// cscz-customizer:", "// FPS unlock settings", "// Uncap FPS",
+                                  "// FPS: 100 is what", "// Controller off", "// Block servers from")
 
 
 def game_is_running():
@@ -909,15 +936,20 @@ def apply_userconfig_tweaks(game_dir, dry_run=False):
     userconfig_path = game_dir / "userconfig.cfg"
     try:
         lines = userconfig_path.read_text(errors="ignore").splitlines() if userconfig_path.exists() else []
+        tweaks = USERCONFIG_TWEAKS.get(game_dir.name, USERCONFIG_TWEAKS["czero"])
+        header = USERCONFIG_HEADERS.get(game_dir.name, USERCONFIG_HEADERS["czero"])
         lines = [l for l in lines
-                 if l.strip() not in OLD_USERCONFIG_HEADERS
-                 and (l.strip().split(None, 1) or [""])[0] not in USERCONFIG_TWEAKS]
+                 if not l.strip().startswith(OLD_USERCONFIG_HEADER_PREFIXES)
+                 and (l.strip().split(None, 1) or [""])[0] not in tweaks]
         while lines and not lines[-1].strip():
             lines.pop()
-        lines += ["", USERCONFIG_HEADER] + [f'{k} "{v}"' for k, v in USERCONFIG_TWEAKS.items()]
+        lines += ["", header] + [f'{k} "{v}"' for k, v in tweaks.items()]
         if not dry_run:
             userconfig_path.write_text("\n".join(lines).lstrip("\n") + "\n")
-        print(f"  [+] {game_dir.name}: FPS unlocked (fps_max 999, vsync off) and controller input off in userconfig.cfg")
+        fps = ("FPS kept at 100 for online servers" if tweaks["fps_max"] == "100"
+               else f"FPS unlocked (fps_max {tweaks['fps_max']})")
+        print(f"  [+] {game_dir.name}: {fps}, vsync off, controller input off, "
+              f"servers blocked from changing your settings (userconfig.cfg)")
     except OSError as e:
         print(f"  [-] {game_dir.name}: error updating userconfig.cfg: {e}")
 
@@ -931,7 +963,8 @@ def main():
     parser.add_argument("--hl-path", help="Path to Steam's Half-Life common folder")
     parser.add_argument("--swap", help="Swap categories, comma separated: models,sounds,sprites,portraits or 'all'")
     parser.add_argument("--restore", action="store_true", help="Restore CS:CZ original models and assets from backup")
-    parser.add_argument("--unlock", action="store_true", help="Unlock all Tour of Duty missions/medals, smooth mouse aim, uncap FPS, silence scroll clicks")
+    parser.add_argument("--unlock", action="store_true", help="CS:CZ only: unlock all Tour of Duty missions/medals, smooth mouse aim, uncap FPS, silence scroll clicks")
+    parser.add_argument("--cs16-tweaks", action="store_true", help="CS 1.6 only: smooth mouse aim, 100 FPS, controller off, block servers from changing your settings")
     parser.add_argument("--dry-run", action="store_true", help="Dry run without modifying files")
     args = parser.parse_args()
     
@@ -955,9 +988,12 @@ def main():
         restore_backup(hl_path)
         sys.exit(0)
         
-    # Handle CLI unlock
-    if args.unlock:
-        unlock_campaign_missions(hl_path, dry_run=args.dry_run)
+    # Handle CLI unlock (CS:CZ) and CS 1.6 tweaks; both may be given together
+    if args.unlock or args.cs16_tweaks:
+        if args.unlock:
+            unlock_campaign_missions(hl_path, dry_run=args.dry_run)
+        if args.cs16_tweaks:
+            tweak_cs16(hl_path, dry_run=args.dry_run)
         sys.exit(0)
         
     # Handle CLI swap
@@ -979,8 +1015,9 @@ def main():
     print("1. Custom Swap (Choose what to copy from CS 1.6 -> CZ)")
     print("2. Swap ALL resources (Models, Sounds, Sprites, Portraits)")
     print("3. Restore original CZ resources from backup")
-    print("4. Unlock all missions & medals + smooth aim / FPS tweaks")
-    print("5. Exit")
+    print("4. CS:CZ: unlock all missions & medals + smooth aim / FPS tweaks")
+    print("5. CS 1.6: smooth aim, 100 FPS, controller off, server protection")
+    print("6. Exit")
     
     try:
         choice = input("> ").strip()
@@ -1031,6 +1068,9 @@ def main():
             
     elif choice == "4":
         unlock_campaign_missions(hl_path, dry_run=args.dry_run)
+
+    elif choice == "5":
+        tweak_cs16(hl_path, dry_run=args.dry_run)
         
     else:
         print("Exiting.")
