@@ -606,7 +606,9 @@ def run_swapper(hl_path, selected_categories, dry_run=False):
     print("=" * 50)
     return success
 
-COMPLETED_PROFILE_NAME = "AllMissionsDone"
+COMPLETED_PROFILE_NAME = "sugi"
+# Names earlier versions of this script used for the same profile; renamed to COMPLETED_PROFILE_NAME.
+OLD_COMPLETED_PROFILE_NAMES = ("AllMissionsDone",)
 
 # Tour of Duty maps in campaign order (6 tours x 3 maps). Used only when a
 # CareerGame<Difficulty>.vdf file can't be read from the czero folder.
@@ -670,6 +672,29 @@ def build_completed_profile(name, maps_per_difficulty, reputation=20):
     return bytes(data) + struct.pack("<I", checksum & 0xFFFFFFFF)
 
 
+def rename_profile(save_dir, old_name, new_name, dry_run=False):
+    """Rename a .czp profile (and its Save/<name>.cfg) keeping all progress.
+
+    The name is stored inside the file right after the "CZP" tag and version,
+    so it is rewritten there and the checksum recalculated.
+    """
+    import struct
+    old_path = save_dir / f"CZProfile-{old_name}.czp"
+    data = old_path.read_bytes()
+    prefix = b"CZP\0" + struct.pack("<i", 4)
+    old_field = prefix + old_name.encode("latin-1") + b"\0"
+    if not data.startswith(old_field):
+        raise ValueError(f"{old_path.name} is not a version 4 profile named {old_name}")
+    body = prefix + new_name.encode("latin-1") + b"\0" + data[len(old_field):-4]
+    checksum = sum(value * (offset + 1) for offset, value in enumerate(body)) & 0xFFFFFFFF
+    if not dry_run:
+        (save_dir / f"CZProfile-{new_name}.czp").write_bytes(body + struct.pack("<I", checksum))
+        old_path.unlink()
+        old_cfg = save_dir / f"{old_name}.cfg"
+        if old_cfg.exists():
+            old_cfg.replace(save_dir / f"{new_name}.cfg")
+
+
 def unlock_campaign_missions(hl_path, dry_run=False):
     """Unlock all Tour of Duty missions/maps and medals by deploying a 100% completed profile."""
     print("[*] Unlocking all Tour of Duty / Campaign missions & medals...")
@@ -707,17 +732,33 @@ def unlock_campaign_missions(hl_path, dry_run=False):
         except OSError as e:
             print(f"  [-] Error cleaning config {cfg_path.name}: {e}")
 
-    # 2. Build and deploy the completed profile.
+    # 2. Deploy the completed profile, keeping any progress already made on it.
     try:
-        maps_per_difficulty = [read_career_maps(czero_dir, d) for d in CAREER_DIFFICULTIES]
         profile_path = save_dir / f"CZProfile-{COMPLETED_PROFILE_NAME}.czp"
-        profile_bytes = build_completed_profile(COMPLETED_PROFILE_NAME, maps_per_difficulty)
-        if not dry_run:
+        for old_name in OLD_COMPLETED_PROFILE_NAMES:
+            old_path = save_dir / f"CZProfile-{old_name}.czp"
+            if not old_path.exists():
+                continue
             if profile_path.exists():
-                shutil.copy2(profile_path, profile_path.with_name(profile_path.name + ".bak"))
-            profile_path.write_bytes(profile_bytes)
-        print(f"  [+] Deployed completed profile: {profile_path.name}")
-        print(f"[+] Unlocked all 4 difficulty levels (all medals, all maps secured). "
+                if not dry_run:
+                    old_path.unlink()
+                    (save_dir / f"{old_name}.cfg").unlink(missing_ok=True)
+                print(f"  [+] Removed duplicate profile '{old_name}' ('{COMPLETED_PROFILE_NAME}' already exists)")
+            else:
+                rename_profile(save_dir, old_name, COMPLETED_PROFILE_NAME, dry_run)
+                print(f"  [+] Renamed profile '{old_name}' to '{COMPLETED_PROFILE_NAME}' (progress kept)")
+                if dry_run:
+                    break
+        if profile_path.exists() or (dry_run and any(
+                (save_dir / f"CZProfile-{n}.czp").exists() for n in OLD_COMPLETED_PROFILE_NAMES)):
+            print(f"  [~] Profile '{COMPLETED_PROFILE_NAME}' already exists; left as is so its progress is kept")
+        else:
+            maps_per_difficulty = [read_career_maps(czero_dir, d) for d in CAREER_DIFFICULTIES]
+            profile_bytes = build_completed_profile(COMPLETED_PROFILE_NAME, maps_per_difficulty)
+            if not dry_run:
+                profile_path.write_bytes(profile_bytes)
+            print(f"  [+] Deployed completed profile: {profile_path.name}")
+        print(f"[+] All 4 difficulty levels unlocked (all medals, all maps secured). "
               f"Pick the '{COMPLETED_PROFILE_NAME}' profile under New Game > Career.")
     except Exception as e:
         print(f"  [-] Failed to deploy completed profile: {e}")
@@ -743,35 +784,142 @@ def unlock_campaign_missions(hl_path, dry_run=False):
             target.write_bytes(wav_content)
         print(f"  [+] Deployed silent sound: {s}")
         
-    # 4. Append FPS unlock configurations to userconfig.cfg
-    userconfig_path = czero_dir / "userconfig.cfg"
-    fps_lines = [
-        "",
-        "// FPS unlock settings",
-        'fps_max "999"',
-        'fps_override "1"',
-        'gl_vsync "0"',
-        ""
-    ]
-    
-    try:
-        content = ""
-        if userconfig_path.exists():
-            content = userconfig_path.read_text(errors='ignore')
-            
-        lines = content.splitlines()
-        # Remove any existing versions of these settings to avoid duplicates
-        lines = [l for l in lines if not any(k in l for k in ['fps_max', 'fps_override', 'gl_vsync'])]
-        
-        # Add the settings back
-        lines.extend(fps_lines)
-        if not dry_run:
-            userconfig_path.write_text('\n'.join(lines) + '\n')
-        print("  [+] Configured FPS unlock (fps_max 999, fps_override 1, gl_vsync 0) in userconfig.cfg")
-    except Exception as e:
-        print(f"  [-] Error modifying userconfig.cfg: {e}")
-        
+    # 4. Smooth mouse aim, uncapped FPS and controller off, in CS 1.6 and CS:CZ.
+    if game_is_running():
+        print("  [!] Half-Life (hl.exe) is running. Quit the game and run this again: "
+              "the game rewrites config.cfg when it closes and would undo the mouse settings.")
+    for game in ("cstrike", "czero"):
+        game_dir = hl_path / game
+        if game_dir.exists():
+            apply_mouse_fixes(game_dir, dry_run)
+            apply_userconfig_tweaks(game_dir, dry_run)
+
     return True
+
+
+# Windows pointer speed (Control Panel > Mouse slider, 1-20) -> cursor multiplier,
+# with "Enhance pointer precision" off.
+WINDOWS_POINTER_MULTIPLIERS = [
+    0.03125, 0.0625, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0,
+    1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5,
+]
+
+USERCONFIG_TWEAKS = {
+    "fps_override": "1",   # allow fps_max above 100
+    "fps_max": "999",
+    "gl_vsync": "0",
+    "joystick": "0",       # controller.cfg turns this on at every start; it can cause aim drift
+}
+USERCONFIG_HEADER = "// cscz-customizer: FPS unlock + controller off (delete the joystick line if you use a gamepad)"
+OLD_USERCONFIG_HEADERS = ("// FPS unlock settings", USERCONFIG_HEADER)
+
+
+def game_is_running():
+    """True if hl.exe is running (Windows only; False elsewhere or if unknown)."""
+    if os.name != "nt":
+        return False
+    try:
+        import subprocess
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq hl.exe", "/NH"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return "hl.exe" in out.lower()
+    except Exception:
+        return False
+
+
+def windows_pointer_multiplier():
+    """How much Windows scales cursor movement, or None if it can't be read
+    or isn't linear ("Enhance pointer precision" on)."""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Mouse") as key:
+            speed = int(winreg.QueryValueEx(key, "MouseSensitivity")[0])
+            precision = str(winreg.QueryValueEx(key, "MouseSpeed")[0]).strip()
+        if precision != "0" or not 1 <= speed <= 20:
+            return None
+        return WINDOWS_POINTER_MULTIPLIERS[speed - 1]
+    except (OSError, ValueError):
+        return None
+
+
+def apply_mouse_fixes(game_dir, dry_run=False):
+    """Turn on raw input and turn off mouse filter/acceleration in config.cfg.
+
+    These go in config.cfg (not userconfig.cfg) so they stay adjustable from the
+    in-game Options menu. When raw input was off, the old sensitivity was being
+    scaled by the Windows pointer speed; it is rescaled so aim feels the same.
+    """
+    cfg_path = game_dir / "config.cfg"
+    if not cfg_path.exists():
+        print(f"  [~] {game_dir.name}: no config.cfg yet. Launch the game once, quit, then run this again "
+              "to apply the mouse fixes.")
+        return
+    try:
+        lines = cfg_path.read_text(errors="ignore").splitlines()
+        values = {}
+        for line in lines:
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2:
+                values[parts[0]] = parts[1].strip().strip('"')
+
+        wanted = {"m_rawinput": "1", "m_filter": "0", "m_customaccel": "0"}
+        changes = []
+        multiplier = windows_pointer_multiplier()
+        if values.get("m_rawinput", "0") != "1" and multiplier not in (None, 1.0):
+            try:
+                old_sens = float(values.get("sensitivity", "3"))
+                new_sens = f"{old_sens * multiplier:g}"
+                wanted["sensitivity"] = new_sens
+                changes.append(f"sensitivity {old_sens:g} -> {new_sens} (keeps the same feel with raw input)")
+            except ValueError:
+                pass
+
+        new_lines, seen = [], set()
+        for line in lines:
+            parts = line.strip().split(None, 1)
+            key = parts[0] if parts else ""
+            if key in wanted:
+                seen.add(key)
+                if values.get(key) != wanted[key] and key != "sensitivity":
+                    changes.append(f"{key} {values.get(key)} -> {wanted[key]}")
+                line = f'{key} "{wanted[key]}"'
+            new_lines.append(line)
+        for key in wanted:
+            if key not in seen:
+                new_lines.append(f'{key} "{wanted[key]}"')
+                changes.append(f"{key} -> {wanted[key]}")
+
+        if not changes:
+            print(f"  [~] {game_dir.name}: mouse settings already smooth (raw input on, filter and acceleration off)")
+            return
+        if not dry_run:
+            shutil.copy2(cfg_path, cfg_path.with_name(cfg_path.name + ".bak"))
+            cfg_path.write_text("\n".join(new_lines) + "\n")
+        for change in changes:
+            print(f"  [+] {game_dir.name}: {change}")
+    except OSError as e:
+        print(f"  [-] {game_dir.name}: error updating config.cfg: {e}")
+
+
+def apply_userconfig_tweaks(game_dir, dry_run=False):
+    """Write the FPS unlock and controller-off settings to userconfig.cfg,
+    which the game runs after config.cfg and controller.cfg at every start."""
+    userconfig_path = game_dir / "userconfig.cfg"
+    try:
+        lines = userconfig_path.read_text(errors="ignore").splitlines() if userconfig_path.exists() else []
+        lines = [l for l in lines
+                 if l.strip() not in OLD_USERCONFIG_HEADERS
+                 and (l.strip().split(None, 1) or [""])[0] not in USERCONFIG_TWEAKS]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", USERCONFIG_HEADER] + [f'{k} "{v}"' for k, v in USERCONFIG_TWEAKS.items()]
+        if not dry_run:
+            userconfig_path.write_text("\n".join(lines).lstrip("\n") + "\n")
+        print(f"  [+] {game_dir.name}: FPS unlocked (fps_max 999, vsync off) and controller input off in userconfig.cfg")
+    except OSError as e:
+        print(f"  [-] {game_dir.name}: error updating userconfig.cfg: {e}")
 
 def main():
     print("=" * 60)
@@ -783,7 +931,7 @@ def main():
     parser.add_argument("--hl-path", help="Path to Steam's Half-Life common folder")
     parser.add_argument("--swap", help="Swap categories, comma separated: models,sounds,sprites,portraits or 'all'")
     parser.add_argument("--restore", action="store_true", help="Restore CS:CZ original models and assets from backup")
-    parser.add_argument("--unlock", action="store_true", help="Unlock all campaign and Tour of Duty missions/medals")
+    parser.add_argument("--unlock", action="store_true", help="Unlock all Tour of Duty missions/medals, smooth mouse aim, uncap FPS, silence scroll clicks")
     parser.add_argument("--dry-run", action="store_true", help="Dry run without modifying files")
     args = parser.parse_args()
     
@@ -831,7 +979,7 @@ def main():
     print("1. Custom Swap (Choose what to copy from CS 1.6 -> CZ)")
     print("2. Swap ALL resources (Models, Sounds, Sprites, Portraits)")
     print("3. Restore original CZ resources from backup")
-    print("4. Unlock all Tour of Duty / Campaign missions & medals")
+    print("4. Unlock all missions & medals + smooth aim / FPS tweaks")
     print("5. Exit")
     
     try:
