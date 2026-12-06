@@ -1,6 +1,6 @@
 # Counter-Strike: Condition Zero Customizer & CS 1.6 Resource Swapper
 
-A lightweight, all-in-one Python script to customize and optimize *Counter-Strike: Condition Zero* (CS:CZ). It allows you to swap resources from CS 1.6, unlock the entire Career Mode campaign, silence annoying weapon scroll click sounds, and unlock your frame rate limits.
+A lightweight, all-in-one Python script to customize and optimize *Counter-Strike: Condition Zero* (CS:CZ). It allows you to swap resources from CS 1.6, unlock the entire Career Mode campaign, smooth out mouse aim, silence annoying weapon scroll click sounds, and unlock your frame rate limits.
 
 ---
 
@@ -13,19 +13,27 @@ Imports classic, clean CS 1.6 models, sounds, sprites, and portraits to Conditio
 *   **Sprites & Portraits:** Replaces the detailed CZ HUD portraits/sprites with classic CS 1.6 versions.
 
 ### 2. 100% Career Mode (Tour of Duty) Unlocker
-*   Adds a career profile named **AllMissionsDone** with all 18 Tour of Duty maps secured on all 4 difficulty levels (Easy, Normal, Hard, Expert).
+*   Adds a career profile named **sugi** with all 18 Tour of Duty maps secured on all 4 difficulty levels (Easy, Normal, Hard, Expert).
 *   Awards all career mode medals.
 *   Builds the profile from your own game's `CareerGame*.vdf` map lists, in the exact save format the game checks, so it shows up under **New Game > Career**.
-*   Leaves your other profiles, sensitivity, key binds, volume, and player name untouched.
+*   If **sugi** already exists it is left as is, so progress and hired teammates are kept. A profile named **AllMissionsDone** from an earlier version is renamed to **sugi** (progress kept), so you end up with one profile.
+*   Leaves your other profiles, key binds, volume, and player name untouched.
 *   Removes the broken `SaveGame_Pro` profile and the unused `cl_levellocks` setting left by earlier versions of this script.
 
 ### 3. Silent Weapon Selection Scroll Click Sounds
 *   Dynamically generates silent `.wav` overrides for the UI menu scrolling sound effects (`wpn_select.wav`, `wpn_moveselect.wav`, etc.).
 *   Keeps the realistic gun cocking and deploy animations but completely silences the annoying menu clicking when scrolling through weapons and grenades.
 
-### 4. GoldSource FPS Cap Bypassing
-*   Unlocks the GoldSrc engine's default 100 FPS cap.
-*   Appends performance configurations directly to `userconfig.cfg` (`fps_override "1"`, `fps_max "999"`, and `gl_vsync "0"`).
+### 4. GoldSource FPS Cap Bypassing (CS 1.6 and CS:CZ)
+*   Unlocks the GoldSrc engine's default 100 FPS cap in both games.
+*   Writes `fps_override "1"`, `fps_max "999"`, and `gl_vsync "0"` to each game's `userconfig.cfg`.
+
+### 5. Smooth Mouse Aim (CS 1.6 and CS:CZ)
+*   Turns on raw input (`m_rawinput 1`) and turns off mouse filter (`m_filter 0`) and mouse acceleration (`m_customaccel 0`).
+*   These go in each game's `config.cfg`, so you can still change them from the in-game **Options > Mouse** menu and your changes are kept.
+*   If raw input was off, your sensitivity is rescaled to match your Windows pointer speed, so aim feels the same as before, just smoother.
+*   Turns off controller input (`joystick "0"`) in `userconfig.cfg`. The game's `controller.cfg` turns it back on at every start, and a connected or virtual controller can cause aim drift. Delete that line if you play with a gamepad.
+*   Quit the game before running the script: the game rewrites `config.cfg` when it closes.
 
 ---
 
@@ -49,7 +57,7 @@ This launches a CLI menu prompting you to select options for resource swapping, 
 ```bash
 python swap_models.py --unlock
 ```
-Deploys the 100% completed **AllMissionsDone** career profile, silences the weapon scroll clicks, and unlocks the frame rate.
+Deploys the 100% completed **sugi** career profile, smooths mouse aim, turns off controller input, silences the weapon scroll clicks, and unlocks the frame rate in both CS 1.6 and CS:CZ.
 
 ### 3. Swap All Assets (CS 1.6 -> CZ)
 ```bash
