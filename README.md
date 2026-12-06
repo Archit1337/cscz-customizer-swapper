@@ -24,9 +24,9 @@ Imports classic, clean CS 1.6 models, sounds, sprites, and portraits to Conditio
 *   Dynamically generates silent `.wav` overrides for the UI menu scrolling sound effects (`wpn_select.wav`, `wpn_moveselect.wav`, etc.).
 *   Keeps the realistic gun cocking and deploy animations but completely silences the annoying menu clicking when scrolling through weapons and grenades.
 
-### 4. GoldSource FPS Cap Bypassing (CS 1.6 and CS:CZ)
-*   Unlocks the GoldSrc engine's default 100 FPS cap in both games.
-*   Writes `fps_override "1"`, `fps_max "999"`, and `gl_vsync "0"` to each game's `userconfig.cfg`.
+### 4. FPS Settings
+*   **CS:CZ:** unlocks the GoldSrc engine's default 100 FPS cap (`fps_override "1"`, `fps_max "999"`, `gl_vsync "0"` in `userconfig.cfg`).
+*   **CS 1.6:** keeps `fps_max "100"` (with `gl_vsync "0"`). Online servers process movement once per frame; at several hundred FPS each step is so short that servers round it away or reject it, and you can barely move. 100 FPS is what CS 1.6 servers expect.
 
 ### 5. Smooth Mouse Aim (CS 1.6 and CS:CZ)
 *   Turns on raw input (`m_rawinput 1`) and turns off mouse filter (`m_filter 0`) and mouse acceleration (`m_customaccel 0`).
@@ -57,7 +57,7 @@ This launches a CLI menu prompting you to select options for resource swapping, 
 ```bash
 python swap_models.py --unlock
 ```
-Deploys the 100% completed **sugi** career profile, smooths mouse aim, turns off controller input, silences the weapon scroll clicks, and unlocks the frame rate in both CS 1.6 and CS:CZ.
+Deploys the 100% completed **sugi** career profile, smooths mouse aim, turns off controller input, silences the weapon scroll clicks, unlocks the frame rate in CS:CZ, and keeps CS 1.6 at the 100 FPS online servers expect.
 
 ### 3. Swap All Assets (CS 1.6 -> CZ)
 ```bash
