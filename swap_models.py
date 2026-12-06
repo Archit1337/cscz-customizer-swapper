@@ -606,123 +606,122 @@ def run_swapper(hl_path, selected_categories, dry_run=False):
     print("=" * 50)
     return success
 
+COMPLETED_PROFILE_NAME = "AllMissionsDone"
+
+# Tour of Duty maps in campaign order (6 tours x 3 maps). Used only when a
+# CareerGame<Difficulty>.vdf file can't be read from the czero folder.
+DEFAULT_CAREER_MAPS = [
+    "de_dust_cz", "cs_office_cz", "de_prodigy_cz",
+    "de_tides_cz", "cs_italy_cz", "de_inferno_cz",
+    "de_dust2_cz", "cs_militia_cz", "de_stadium_cz",
+    "de_chateau_cz", "cs_havana_cz", "de_cbble_cz",
+    "de_aztec_cz", "cs_downed_cz", "de_airstrip_cz",
+    "de_piranesi_cz", "de_fastline_cz", "de_torn_cz",
+]
+
+CAREER_DIFFICULTIES = ["Easy", "Normal", "Hard", "Expert"]
+
+
+def read_career_maps(czero_dir, difficulty):
+    """Return the Tour of Duty map names listed in CareerGame<difficulty>.vdf."""
+    import re
+    vdf = czero_dir / f"CareerGame{difficulty}.vdf"
+    try:
+        text = re.sub(r"//[^\n]*", "", vdf.read_text(encoding="latin-1"))
+        maps = re.findall(r'^\s*"([a-z]+_[a-z0-9]+_cz)"\s*$', text, re.M)
+        if len(maps) >= 3 and len(maps) % 3 == 0 and len(maps) <= 255:
+            return maps
+    except OSError:
+        pass
+    return list(DEFAULT_CAREER_MAPS)
+
+
+def build_completed_profile(name, maps_per_difficulty, reputation=20):
+    """Build a CS:CZ career profile (.czp, version 4) with every map secured.
+
+    Format, as read and written by valve/cl_dlls/GameUI.dll:
+      str "CZP" | int32 version (4) | str profile name | int32 (0)
+      | byte last difficulty (0-3) | 4 x byte medal earned (Easy..Expert)
+      | 4 x difficulty block | int32 256 | 256 x int32 (0) | uint32 checksum
+    Difficulty block: byte played (1) | byte reputation | byte teammate count
+      (0-5) + names | byte map count (multiple of 3) + (str map, byte secured)
+      per map | str last map | byte (0)
+    Strings are NUL-terminated, ints little-endian. The checksum is
+    sum(byte * (offset + 1)) over every byte before it; the game ignores
+    a profile whose checksum doesn't match.
+    """
+    import struct
+
+    def cstr(text):
+        return text.encode("latin-1") + b"\0"
+
+    data = bytearray()
+    data += cstr("CZP") + struct.pack("<i", 4) + cstr(name) + struct.pack("<i", 0)
+    data.append(len(maps_per_difficulty) - 1)   # last difficulty played
+    data += bytes([1] * 4)                       # all four medals earned
+    for maps in maps_per_difficulty:
+        data += bytes([1, reputation, 0])        # played, reputation, no teammates
+        data.append(len(maps))
+        for map_name in maps:
+            data += cstr(map_name) + b"\x01"     # map secured
+        data += cstr(maps[-1]) + b"\x00"         # last map played
+    data += struct.pack("<i", 256) + bytes(256 * 4)
+    checksum = sum(value * (offset + 1) for offset, value in enumerate(data))
+    return bytes(data) + struct.pack("<I", checksum & 0xFFFFFFFF)
+
+
 def unlock_campaign_missions(hl_path, dry_run=False):
     """Unlock all Tour of Duty missions/maps and medals by deploying a 100% completed profile."""
     print("[*] Unlocking all Tour of Duty / Campaign missions & medals...")
-    
+
     czero_dir = hl_path / "czero"
     save_dir = czero_dir / "Save"
     if not save_dir.exists():
         if not dry_run:
             save_dir.mkdir(parents=True, exist_ok=True)
-            
-    # Hex data for CZProfile-SaveGame_Pro.czp (100% completed save)
-    CZP_HEX = (
-        "435a5000040000005361766547616d652e50726f000710000002010101010114054d6176657269636b004261726e65790045"
-        "61676c6500537465656c00546578001264655f647573745f637a000163735f6f66666963655f637a000164655f70726f6469"
-        "67795f637a000164655f74696465735f637a000163735f6974616c795f637a000164655f696e6665726e6f5f637a00016465"
-        "5f64757374325f637a000163735f6d696c697469615f637a000164655f7374616469756d5f637a000164655f636861746561"
-        "755f637a000163735f686176616e615f637a000164655f6362626c655f637a000164655f617a7465635f637a000163735f64"
-        "6f776e65645f637a000164655f61697273747269705f637a000164655f706972616e6573695f637a000164655f666173746c"
-        "696e655f637a000164655f746f726e5f637a000164655f746f726e5f637a001301140542656e00477573005175696e637900"
-        "5374616e6c6579005665726e001264655f647573745f637a000163735f6f66666963655f637a000164655f706972616e6573"
-        "695f637a000164655f666173746c696e655f637a000164655f746f726e5f637a000164655f746f726e5f637a00130118054d"
-        "6176657269636b0053616d004561676c6500537465656c00546578001264655f647573745f637a000163735f6f6666696365"
-        "5f637a000164655f706972616e6573695f637a000164655f666173746c696e655f637a000164655f746f726e5f637a000164"
-        "655f746f726e5f637a00130118054d6176657269636b0053616d004561676c6500537465656c00546578001264655f647573"
-        "745f637a000163735f6f66666963655f637a000164655f706972616e6573695f637a000164655f666173746c696e655f637a"
-        "000164655f746f726e5f637a000164655f746f726e5f637a0017011a05537465656c004d6176657269636b004261726e6579"
-        "0041636500546578001264655f647573745f637a000163735f6f66666963655f637a000164655f706972616e6573695f637a"
-        "000164655f666173746c696e655f637a000164655f746f726e5f637a000164655f746f726e5f637a0017011a05537465656c"
-        "004d6176657269636b004261726e65790041636500546578001264655f647573745f637a000163735f6f66666963655f637a"
-        "000164655f706972616e6573695f637a000164655f666173746c696e655f637a000164655f746f726e5f637a000164655f74"
-        "6f726e5f637a0019000100000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000004000000000000000000000000000000000000000000000000000000000000"
-        "000000000000000000000500000004000000000000000000000000000000a000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000050000000000000000000000a00000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000057b7fe03"
-    )
-    
-    # Hex data for SaveGame_Pro.cfg (only cl_career_difficulty and cl_levellocks to prevent settings override)
-    CFG_HEX = (
-        "636c5f6361726565725f646966666963756c7479202230220a636c5f6c6576656c6c6f636b73202231303438353734220a"
-    )
-    
-    try:
-        czp_bytes = bytes.fromhex(CZP_HEX)
-        cfg_bytes = bytes.fromhex(CFG_HEX)
-        
-        # Files to deploy
-        deploy_targets = [
-            (save_dir / "CZProfile-SaveGame_Pro.czp", czp_bytes),
-            (save_dir / "SaveGame_Pro.cfg", cfg_bytes)
-        ]
-        
-        for path, content in deploy_targets:
+
+    # 1. Remove the broken profile and fake cvar deployed by earlier versions.
+    #    That profile failed the game's checksum, so it never appeared in game.
+    old_files = ("CZProfile-SaveGame_Pro.czp", "CZProfile-SaveGame_Pro.czp.bak",
+                 "SaveGame_Pro.cfg", "SaveGame_Pro.cfg.bak")
+    for old_file in old_files:
+        old_path = save_dir / old_file
+        if old_path.exists():
             if not dry_run:
-                # Backup if file exists
-                if path.exists():
-                    shutil.copy2(path, path.with_name(path.name + ".bak"))
-                path.write_bytes(content)
-            print(f"  [+] Deployed completed profile file: {path.name}")
-            
-        print("[+] Unlocked all 4 difficulty levels (with all medals and maps secured) via 100% completed profile.")
+                old_path.unlink()
+            print(f"  [+] Removed broken profile file from an earlier version: {old_file}")
+
+    cfg_paths = [czero_dir / "config.cfg", czero_dir / "userconfig.cfg", czero_dir / "autoexec.cfg"]
+    if save_dir.exists():
+        cfg_paths.extend(save_dir.glob("*.cfg"))
+    for cfg_path in cfg_paths:
+        if not cfg_path.exists() or cfg_path.name in old_files:
+            continue
+        try:
+            lines = cfg_path.read_text(errors="ignore").splitlines()
+            kept = [line for line in lines if not line.strip().startswith("cl_levellocks")]
+            if len(kept) != len(lines):
+                if not dry_run:
+                    cfg_path.write_text("\n".join(kept) + "\n")
+                print(f"  [+] Removed unused cl_levellocks setting from {cfg_path.name}")
+        except OSError as e:
+            print(f"  [-] Error cleaning config {cfg_path.name}: {e}")
+
+    # 2. Build and deploy the completed profile.
+    try:
+        maps_per_difficulty = [read_career_maps(czero_dir, d) for d in CAREER_DIFFICULTIES]
+        profile_path = save_dir / f"CZProfile-{COMPLETED_PROFILE_NAME}.czp"
+        profile_bytes = build_completed_profile(COMPLETED_PROFILE_NAME, maps_per_difficulty)
+        if not dry_run:
+            if profile_path.exists():
+                shutil.copy2(profile_path, profile_path.with_name(profile_path.name + ".bak"))
+            profile_path.write_bytes(profile_bytes)
+        print(f"  [+] Deployed completed profile: {profile_path.name}")
+        print(f"[+] Unlocked all 4 difficulty levels (all medals, all maps secured). "
+              f"Pick the '{COMPLETED_PROFILE_NAME}' profile under New Game > Career.")
     except Exception as e:
         print(f"  [-] Failed to deploy completed profile: {e}")
 
-    # 2. Write cl_levellocks to config files
-    config_paths = [
-        czero_dir / "config.cfg",
-        czero_dir / "userconfig.cfg",
-        czero_dir / "autoexec.cfg"
-    ]
-    if save_dir.exists():
-        config_paths.extend(save_dir.glob("*.cfg"))
-        
-    line_to_add = '\ncl_levellocks "1048574"\n'
-    print("[*] Adding cl_levellocks config to prevent future locks...")
-    for cfg_path in config_paths:
-        if cfg_path.exists() or cfg_path.name in ("userconfig.cfg", "autoexec.cfg"):
-            try:
-                content = ""
-                if cfg_path.exists():
-                    content = cfg_path.read_text(errors='ignore')
-                
-                if 'cl_levellocks' not in content:
-                    if not dry_run:
-                        if cfg_path.exists():
-                            shutil.copy2(cfg_path, cfg_path.with_name(cfg_path.name + ".bak"))
-                        with open(cfg_path, 'a') as f:
-                            f.write(line_to_add)
-                    print(f"  [+] Appended cl_levellocks to {cfg_path.name}")
-                else:
-                    lines = content.splitlines()
-                    updated = False
-                    for i, line in enumerate(lines):
-                        if line.strip().startswith('cl_levellocks'):
-                            lines[i] = 'cl_levellocks "1048574"'
-                            updated = True
-                    if updated:
-                        if not dry_run:
-                            cfg_path.write_text('\n'.join(lines) + '\n')
-                        print(f"  [+] Updated cl_levellocks in {cfg_path.name}")
-                    else:
-                        print(f"  [~] cl_levellocks already set in {cfg_path.name}")
-            except Exception as e:
-                print(f"  [-] Error modifying config {cfg_path.name}: {e}")
-                
     # 3. Create silent weapon scroll sound files
     sound_dir = czero_dir / "sound" / "common"
     if not sound_dir.exists():

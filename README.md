@@ -13,9 +13,11 @@ Imports classic, clean CS 1.6 models, sounds, sprites, and portraits to Conditio
 *   **Sprites & Portraits:** Replaces the detailed CZ HUD portraits/sprites with classic CS 1.6 versions.
 
 ### 2. 100% Career Mode (Tour of Duty) Unlocker
-*   Instantly unlocks all 18 Tour of Duty maps on all 4 difficulty levels (Easy, Normal, Hard, Expert).
+*   Adds a career profile named **AllMissionsDone** with all 18 Tour of Duty maps secured on all 4 difficulty levels (Easy, Normal, Hard, Expert).
 *   Awards all career mode medals.
-*   Deploys a clean completed profile configuration that **does not** override your custom sensitivity, key binds, volume, or player name.
+*   Builds the profile from your own game's `CareerGame*.vdf` map lists, in the exact save format the game checks, so it shows up under **New Game > Career**.
+*   Leaves your other profiles, sensitivity, key binds, volume, and player name untouched.
+*   Removes the broken `SaveGame_Pro` profile and the unused `cl_levellocks` setting left by earlier versions of this script.
 
 ### 3. Silent Weapon Selection Scroll Click Sounds
 *   Dynamically generates silent `.wav` overrides for the UI menu scrolling sound effects (`wpn_select.wav`, `wpn_moveselect.wav`, etc.).
@@ -47,7 +49,7 @@ This launches a CLI menu prompting you to select options for resource swapping, 
 ```bash
 python swap_models.py --unlock
 ```
-Deploys the 100% completed profile save, unlocks the level limits, silences the weapon scroll clicks, and unlocks the frame rate.
+Deploys the 100% completed **AllMissionsDone** career profile, silences the weapon scroll clicks, and unlocks the frame rate.
 
 ### 3. Swap All Assets (CS 1.6 -> CZ)
 ```bash
